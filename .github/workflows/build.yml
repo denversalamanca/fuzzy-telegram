@@ -1,21 +1,28 @@
-name: Build APK
-on:
-  push:
-  workflow_dispatch:
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.9
-      - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ColabMulti-apk
-          path: app/build/outputs/apk/debug/*.apk
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "com.example.colabmulti"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.example.colabmulti"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "2.0-gecko"
+        // keep the APK smaller: only 64-bit ARM phones
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    // pinned to an older GeckoView so it works with compileSdk 35 / AGP 8.7.3
+    implementation("org.mozilla.geckoview:geckoview:[134.0,135.0)")
+}
