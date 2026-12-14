@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -35,7 +36,7 @@ class Win(var collapsed: Boolean = false, var fullH: Int = 0,
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        const val COUNT = 8                       // number of account windows
+        const val COUNT = 8                       // windows at start (use "+" for more)
         const val HOME = "https://colab.research.google.com"
         val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private var sRuntime: GeckoRuntime? = null   // only one runtime per process
@@ -43,6 +44,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var runtime: GeckoRuntime
     private lateinit var desk: FrameLayout
+    private lateinit var toolbarRow: LinearLayout
     private val wins = mutableListOf<FrameLayout>()
     private val popups = mutableMapOf<GeckoSession, FrameLayout>()
     private val canBack = mutableMapOf<GeckoSession, Boolean>()
@@ -77,18 +79,8 @@ class MainActivity : AppCompatActivity() {
         rootCol.addView(buildToolbar(), LinearLayout.LayoutParams(MATCH, dp(44)))
         setContentView(rootCol)
 
-        for (i in 1..COUNT) {
-            // contextId = separate cookie/storage jar, so each window is its own Google account
-            val session = newSession("acc$i")
-            session.open(runtime)
-            val gv = GeckoView(this)
-            gv.setSession(session)
-            val box = buildWindow("Account $i", session, gv, false)
-            desk.addView(box, FrameLayout.LayoutParams(dp(300), dp(300)))
-            wins.add(box)
-            // load one by one so the phone is not hit by 8 pages at once
-            desk.postDelayed({ session.loadUri(HOME) }, (i - 1) * 2000L)
-        }
+        // load one by one so the phone is not hit by many pages at once
+        for (i in 1..COUNT) addWindow((i - 1) * 2000L)
         desk.post { tile() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -124,6 +116,23 @@ class MainActivity : AppCompatActivity() {
                 )
             } catch (_: Exception) { }
         }
+    }
+
+    // ---------- add a new account window (also used by the "+" button) ----------
+    private fun addWindow(loadDelay: Long): FrameLayout {
+        val i = wins.size + 1
+        // contextId = separate cookie/storage jar, so each window is its own Google account
+        val session = newSession("acc$i")
+        session.open(runtime)
+        val gv = GeckoView(this)
+        gv.setSession(session)
+        val box = buildWindow("Account $i", session, gv, false)
+        desk.addView(box, FrameLayout.LayoutParams(dp(300), dp(300)))
+        wins.add(box)
+        // number button goes just before the "+" button
+        toolbarRow.addView(toolbarButton("$i") { maximize(box) }, toolbarRow.childCount - 1)
+        desk.postDelayed({ session.loadUri(HOME) }, loadDelay)
+        return box
     }
 
     // ---------- Gecko session (Firefox engine, one isolated context per account) ----------
@@ -321,29 +330,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- layout helpers ----------
-    private fun buildToolbar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
+    private fun toolbarButton(label: String, f: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { f() }
+            layoutParams = LinearLayout.LayoutParams(dp(52), MATCH)
+        }
+
+    private fun buildToolbar(): HorizontalScrollView {
+        toolbarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xFF303134.toInt())
         }
-        fun add(label: String, f: () -> Unit) {
-            bar.addView(
-                TextView(this).apply {
-                    text = label
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    setOnClickListener { f() }
-                },
-                LinearLayout.LayoutParams(0, MATCH, 1f)
-            )
+        toolbarRow.addView(toolbarButton("Tile") { tile() })
+        // "+" stays last; number buttons are inserted before it in addWindow()
+        toolbarRow.addView(toolbarButton("+") {
+            val box = addWindow(0L)
+            desk.post { maximize(box) }
+        })
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(0xFF303134.toInt())
+            addView(toolbarRow, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, MATCH))
         }
-        add("Tile") { tile() }
-        for (i in 1..COUNT) add("$i") { maximize(wins[i - 1]) }
-        return bar
     }
 
     private fun tile() {
         val n = wins.size
+        if (n == 0) return
         val cols = if (desk.width > desk.height) 4 else 2
         val rows = (n + cols - 1) / cols
         val w = desk.width / cols
